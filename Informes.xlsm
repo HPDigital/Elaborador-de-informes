@@ -1,0 +1,212 @@
+Option Explicit
+
+' Configuración global
+Private Const EXCEL_PATH As String = "C:\Users\HP\Desktop\EDIFICIO JUAN BOSCO\EXPENSAS\EXPENSAS CON CONCILIACION BANCARIA\INFOMRE DE ADEUDOS PYTHON.xlsx"
+Private Const OUTPUT_PATH As String = "C:\Users\HP\Desktop\EDIFICIO JUAN BOSCO\EXPENSAS\Reporte_Consolidado.docx"
+
+' Arreglo de códigos de departamentos
+Private DEPARTMENT_CODES As Variant
+
+Sub InitializeDepartmentCodes()
+    DEPARTMENT_CODES = Array("T1", "T2", "T3", "T4", "T5", _
+                           "1A", "1B", "1C", "1D", "1E", _
+                           "2A", "2B", "2C", "2D", "2E", _
+                           "3A", "3B", "3C", "3D", "3E", _
+                           "4A", "4B", "4C", "4D", "4E", _
+                           "5A", "5B", "5C", "5D", "5E", _
+                           "6A", "6B", "6C", "6D", "6E", _
+                           "7A", "7B", "7C", "7D", "7E", _
+                           "8A", "8B", "8C", "8D", "8E", _
+                           "9A", "9B", "9C", "9D", "9E")
+End Sub
+
+Sub GenerarInformeConsolidado()
+    Dim wbSource As Workbook
+    Dim wsAgua As Worksheet
+    Dim wsExpensas As Worksheet
+    Dim wsExtracto As Worksheet
+    Dim wordApp As Object
+    Dim wordDoc As Object
+    Dim i As Long
+    
+    ' Inicializar códigos de departamentos
+    Call InitializeDepartmentCodes
+    
+    ' Abrir el archivo de Excel fuente
+    Set wbSource = Workbooks.Open(EXCEL_PATH)
+    
+    ' Establecer referencias a las hojas
+    Set wsAgua = wbSource.Sheets("AGUA")
+    Set wsExpensas = wbSource.Sheets("EXPENSAS")
+    Set wsExtracto = wbSource.Sheets("EXTRACTO")
+    
+    ' Crear instancia de Word
+    Set wordApp = CreateObject("Word.Application")
+    wordApp.Visible = False
+    Set wordDoc = wordApp.Documents.Add
+    
+    ' Configurar documento
+    With wordDoc
+        ' Agregar título principal
+        .Paragraphs.Add
+        With .Paragraphs(.Paragraphs.Count).Range
+            .Text = "Reporte Consolidado de Todas las Unidades Habitacionales"
+            .Style = "Título 1"
+        End With
+        
+        ' Configurar márgenes (en puntos)
+        With .PageSetup
+            .TopMargin = 28.35 ' 1 cm
+            .BottomMargin = 28.35
+            .LeftMargin = 28.35
+            .RightMargin = 28.35
+        End With
+    End With
+    
+    ' Generar reporte para cada departamento
+    For i = LBound(DEPARTMENT_CODES) To UBound(DEPARTMENT_CODES)
+        Call GenerarReporteDepartamento(DEPARTMENT_CODES(i), wsAgua, wsExpensas, wsExtracto, wordDoc)
+    Next i
+    
+    ' Guardar y cerrar
+    wordDoc.SaveAs2 OUTPUT_PATH
+    wordApp.Quit
+    wbSource.Close SaveChanges:=False
+    
+    ' Limpiar objetos
+    Set wordDoc = Nothing
+    Set wordApp = Nothing
+    Set wsAgua = Nothing
+    Set wsExpensas = Nothing
+    Set wsExtracto = Nothing
+    Set wbSource = Nothing
+    
+    MsgBox "Documento consolidado generado y guardado en: " & OUTPUT_PATH, vbInformation
+End Sub
+
+Sub GenerarReporteDepartamento(ByVal deptCode As String, _
+                              ByRef wsAgua As Worksheet, _
+                              ByRef wsExpensas As Worksheet, _
+                              ByRef wsExtracto As Worksheet, _
+                              ByRef wordDoc As Object)
+    
+    Dim rngAgua As Range
+    Dim rngExpensas As Range
+    Dim rngExtracto As Range
+    Dim totalDepositos As Double
+    Dim totalAgua As Double
+    Dim totalExpensas As Double
+    Dim balance As Double
+    
+    ' Filtrar datos por departamento
+    Set rngAgua = FiltrarDatosDepartamento(wsAgua, deptCode)
+    Set rngExpensas = FiltrarDatosDepartamento(wsExpensas, deptCode)
+    Set rngExtracto = FiltrarDatosDepartamento(wsExtracto, deptCode)
+    
+    ' Calcular totales
+    totalDepositos = CalcularTotal(rngExtracto, "Monto")
+    totalAgua = CalcularTotal(rngAgua, "Total Deuda Consumo")
+    totalExpensas = CalcularTotal(rngExpensas, "Monto")
+    balance = totalDepositos - totalAgua - totalExpensas
+    
+    ' Agregar contenido al documento
+    With wordDoc
+        ' Título del departamento
+        .Paragraphs.Add
+        With .Paragraphs(.Paragraphs.Count).Range
+            .Text = "Unidad Habitacional " & deptCode
+            .Style = "Título 2"
+        End With
+        
+        ' Extractos bancarios
+        AgregarTablaWord wordDoc, rngExtracto, "Extractos Bancarios"
+        AgregarTextoWord wordDoc, "El total de los depósitos en favor del edificio suman: " & Format(totalDepositos, "#,##0.00") & " Bs."
+        
+        ' Agua
+        AgregarTablaWord wordDoc, rngAgua, "El detalle del Agua es"
+        AgregarTextoWord wordDoc, "El total, en bolivianos del consumo de agua suma: " & Format(totalAgua, "#,##0.00") & " Bs."
+        
+        ' Expensas
+        AgregarTablaWord wordDoc, rngExpensas, "Expensas"
+        AgregarTextoWord wordDoc, "Las Expensas suman: " & Format(totalExpensas, "#,##0.00") & " Bs."
+        
+        ' Balance
+        AgregarTextoWord wordDoc, "El balance se calcula sumando todos los aportes (" & Format(totalDepositos, "#,##0.00") & _
+                         " Bs.), restando el consumo de agua (" & Format(totalAgua, "#,##0.00") & _
+                         " Bs.) y las expensas mensuales (" & Format(totalExpensas, "#,##0.00") & " Bs.)."
+        
+        AgregarTextoWord wordDoc, "El balance de aportes y gastos de la unidad habitacional " & _
+                         deptCode & " es de: " & Format(balance, "#,##0.00") & " Bs."
+        
+        ' Texto final y salto de página
+        AgregarTextoWord wordDoc, "Si el balance resulta POSITIVO significa que el propietario tiene ese monto a su favor, " & _
+                         "pero si el balance es NEGATIVO, significa que el propietario ADEUDA ese monto al edificio.", True
+    End With
+End Sub
+
+Function FiltrarDatosDepartamento(ByRef ws As Worksheet, ByVal deptCode As String) As Range
+    Dim lastRow As Long
+    Dim rng As Range
+    
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    Set rng = ws.Range("A1").CurrentRegion
+    
+    With rng
+        .AutoFilter Field:=Application.WorksheetFunction.Match("Departamento", .Rows(1), 0), Criteria1:=deptCode
+        Set FiltrarDatosDepartamento = .SpecialCells(xlCellTypeVisible)
+    End With
+End Function
+
+Function CalcularTotal(ByRef rng As Range, ByVal columnName As String) As Double
+    Dim col As Long
+    Dim total As Double
+    Dim dataRng As Range
+    
+    ' Encontrar columna
+    col = Application.WorksheetFunction.Match(columnName, rng.Rows(1), 0)
+    
+    ' Obtener rango de datos (excluyendo encabezado)
+    Set dataRng = rng.Resize(rng.Rows.Count - 1).Offset(1)
+    
+    ' Calcular total
+    total = Application.WorksheetFunction.Sum(dataRng.Columns(col))
+    
+    CalcularTotal = total
+End Function
+
+Sub AgregarTablaWord(ByRef wordDoc As Object, ByRef rng As Range, ByVal titulo As String)
+    Dim wordTable As Object
+    Dim i As Long, j As Long
+    
+    With wordDoc
+        ' Agregar título
+        .Paragraphs.Add
+        With .Paragraphs(.Paragraphs.Count).Range
+            .Text = titulo
+            .Style = "Título 3"
+        End With
+        
+        ' Crear tabla
+        Set wordTable = .Tables.Add(.Paragraphs(.Paragraphs.Count).Range, _
+                                  rng.Rows.Count, rng.Columns.Count)
+        
+        ' Formato de tabla
+        wordTable.Style = "Tabla con cuadrícula"
+        
+        ' Llenar tabla
+        For i = 1 To rng.Rows.Count
+            For j = 1 To rng.Columns.Count
+                wordTable.Cell(i, j).Range.Text = rng.Cells(i, j).Text
+            Next j
+        Next i
+    End With
+End Sub
+
+Sub AgregarTextoWord(ByRef wordDoc As Object, ByVal texto As String, Optional ByVal agregarSaltoPagina As Boolean = False)
+    With wordDoc.Paragraphs.Add
+        .Range.Text = texto
+        If agregarSaltoPagina Then
+            .Range.InsertBreak Type:=7 ' wdPageBreak
+        End If
+    End With
+End Sub
