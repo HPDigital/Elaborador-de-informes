@@ -1,3 +1,7 @@
+"""
+Elaborador_de_informes
+"""
+
 import pandas as pd
 from docx import Document
 from docx.shared import Pt, Cm
@@ -148,3 +152,7 @@ set_font_size(doc, 12)
 output_path = r"C:\Users\HP\Desktop\EDIFICIO JUAN BOSCO\EXPENSAS\Reporte_Consolidado.docx"
 doc.save(output_path)
 print(f"Documento consolidado generado y guardado en: {output_path}")
+
+
+if __name__ == "__main__":
+    pass
